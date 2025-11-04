@@ -1,0 +1,274 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>WebXR: Three Pendulums – Full 3D UI (No Zoom)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <style>body{margin:0}</style>
+
+  <script>
+    /* ---------- 3D Subtitles / Narration ---------- */
+    AFRAME.registerComponent('narration',{
+      init(){
+        this.lines = [
+          "Welcome to the pendulum comparison apparatus.",
+          "There are three pendulums: short, medium and long, on the same beam.",
+          "For small angles, the time for one swing mostly depends on the length.",
+          "Click any pendulum button and compare one-swing time with its length."
+        ];
+        this.i = 0;
+        this.panel = document.getElementById('subs3d');
+        this.text  = document.getElementById('subs3d-text');
+        this.playing = false;
+      },
+      speakOnce(){
+        if (this.playing) return;
+        this.playing = true;
+        this.panel.setAttribute('visible', true);
+        const step = ()=>{
+          if (this.i >= this.lines.length){
+            this.panel.setAttribute('visible', false);
+            this.playing = false;
+            this.i = 0;
+            return;
+          }
+          const line = this.lines[this.i++];
+          this.text.setAttribute('value', line);
+          if ('speechSynthesis' in window){
+            try{
+              const u = new SpeechSynthesisUtterance(line);
+              u.lang = 'en-US'; u.rate = 1.0;
+              u.onend = ()=> setTimeout(step, 250);
+              speechSynthesis.speak(u);
+            }catch{ setTimeout(step, Math.max(1800, line.length*45)); }
+          } else {
+            setTimeout(step, Math.max(1600, line.length*45));
+          }
+        };
+        step();
+      }
+    });
+
+    /* ---------- Hover/press highlight (no scaling) ---------- */
+    AFRAME.registerComponent('hover-highlight',{
+      schema:{
+        hover: {default:'#ffffff'},     // color while hovered
+        press: {default:'#e0e0e0'},     // flash color on press
+        restoreDelay: {default:120}     // ms after mouseup to restore hover color
+      },
+      init(){
+        const el = this.el;
+        const mat = el.getAttribute('material') || {};
+        this.base = (mat.color || el.getAttribute('color') || '#888');
+        const set = c => el.setAttribute('color', c);
+
+        el.addEventListener('mouseenter', ()=> set(this.data.hover));
+        el.addEventListener('mouseleave', ()=> set(this.base));
+        el.addEventListener('mousedown',  ()=> set(this.data.press));
+        el.addEventListener('mouseup',    ()=> set(this.data.hover));
+
+        // In case controller sends click without up
+        el.addEventListener('click', ()=> {
+          set(this.data.hover);
+          setTimeout(()=> set(this.data.hover), this.data.restoreDelay);
+        });
+      }
+    });
+
+    /* ---------- Pendulum physics + timing labels ---------- */
+    AFRAME.registerComponent('pendulum-manager',{
+      schema:{ g:{default:9.81} },
+      init(){
+        this.lengths = {short:0.8, medium:1.5, long:2.2};
+        this.side = {}; this.lastFlip = {};
+        this.setup('short', this.lengths.short);
+        this.setup('medium', this.lengths.medium);
+        this.setup('long', this.lengths.long);
+      },
+      setup(id, L){
+        const g = this.data.g;
+        const rod = document.getElementById(`pendulum-${id}`);
+        const str = document.getElementById(`string-${id}`);
+        const bob = document.getElementById(`bob-${id}`);
+        const tag = document.getElementById(`label-${id}`);
+        const T = 2*Math.PI*Math.sqrt(L/g);
+
+        bob.setAttribute('position', `0 ${-L} 0`);
+        str.setAttribute('height', L);
+        str.setAttribute('position', `0 ${-L/2} 0`);
+
+        rod.setAttribute('animation__swing', {
+          property:'rotation', dir:'alternate',
+          from:'0 0 -25', to:'0 0 25',
+          easing:'easeInOutSine', loop:true,
+          dur:(T/2)*1000, enabled:false
+        });
+
+        tag.setAttribute('value', `L: ${L.toFixed(1)} m\nT(calc): ${T.toFixed(2)} s`);
+      },
+      tick(){
+        ['short','medium','long'].forEach(id=>{
+          const rod = document.getElementById(`pendulum-${id}`);
+          const tag = document.getElementById(`label-${id}`);
+          if (!rod||!tag) return;
+          const z = rod.getAttribute('rotation').z;
+          const s = z>0 ? 1 : -1;
+          if (this.side[id]!==undefined && s!==this.side[id]){
+            const now = performance.now();
+            if (this.lastFlip[id]){
+              const T = (now - this.lastFlip[id])/1000;
+              const base = tag.getAttribute('value').split('\n').slice(0,2).join('\n');
+              tag.setAttribute('value', `${base}\nT(meas): ${T.toFixed(2)} s`);
+            }
+            this.lastFlip[id] = now;
+          }
+          this.side[id] = s;
+        });
+      }
+    });
+
+    /* ---------- Start/Stop per pendulum (3D buttons) ---------- */
+    AFRAME.registerComponent('pendulum-controls',{
+      init(){
+        const toggle=(id)=>{
+          document.querySelector('[narration]').components.narration.speakOnce();
+          const rod = document.getElementById(`pendulum-${id}`);
+          const anim = rod.getAttribute('animation__swing');
+          rod.setAttribute('animation__swing','enabled', !anim.enabled);
+        };
+
+        // Central kiosk buttons
+        document.getElementById('btn-narrate-3d').addEventListener('click',()=>{
+          document.querySelector('[narration]').components.narration.speakOnce();
+        });
+        document.getElementById('btn-short-3d').addEventListener('click',()=>toggle('short'));
+        document.getElementById('btn-med-3d').addEventListener('click',  ()=>toggle('medium'));
+        document.getElementById('btn-long-3d').addEventListener('click', ()=>toggle('long'));
+
+        // Per-pendulum local buttons
+        document.getElementById('vrbtn-short-plane').addEventListener('click',()=>toggle('short'));
+        document.getElementById('vrbtn-med-plane').addEventListener('click',  ()=>toggle('medium'));
+        document.getElementById('vrbtn-long-plane').addEventListener('click', ()=>toggle('long'));
+      }
+    });
+  </script>
+</head>
+<body>
+  <a-scene background="color:#EDEDED" renderer="antialias:true" pendulum-controls>
+    <!-- Camera / rig -->
+    <a-entity id="rig" position="0 1.6 2">
+      <a-camera id="cam" look-controls></a-camera>
+      <!-- Desktop mouse ray -->
+      <a-entity cursor="rayOrigin: mouse" raycaster="objects:.clickable; far: 15"></a-entity>
+      <!-- Quest controllers -->
+      <a-entity laser-controls="hand: right" cursor="rayOrigin: entity"
+                raycaster="objects:.clickable; far: 15; showLine:true"></a-entity>
+      <a-entity laser-controls="hand: left"  cursor="rayOrigin: entity"
+                raycaster="objects:.clickable; far: 15; showLine:true"></a-entity>
+    </a-entity>
+
+    <!-- Lights / ground -->
+    <a-plane position="0 0 -4" rotation="-90 0 0" width="14" height="12" color="#bfe6d6"></a-plane>
+    <a-light type="directional" position="1.2 2 1" intensity="0.9" castShadow="true"></a-light>
+    <a-entity light="type: ambient; intensity: 0.35"></a-entity>
+
+    <!-- Beam -->
+    <a-box position="0 3 -4" width="3.2" height="0.12" depth="0.3" color="#5D4037"></a-box>
+
+    <!-- Info panel and manager -->
+    <a-entity id="info-panel" position="0 3.6 -4.01" pendulum-manager>
+      <a-plane width="3.4" height="1.12" color="#222" opacity="0.88"></a-plane>
+      <a-text value="Three Pendulums: Compare Length vs Time" align="center" width="4"
+              position="0 0.45 0.01"></a-text>
+      <a-text id="label-short"  value="Loading..." align="center" width="2.6"
+              position="-1.05 -0.05 0.01" color="#4CAF50"></a-text>
+      <a-text id="label-medium" value="Loading..." align="center" width="2.6"
+              position="0 -0.05 0.01" color="#2196F3"></a-text>
+      <a-text id="label-long"   value="Loading..." align="center" width="2.6"
+              position="1.05 -0.05 0.01" color="#F44336"></a-text>
+    </a-entity>
+
+    <!-- Pendulums -->
+    <a-entity id="pendulum-short" position="-1 3 -4" rotation="0 0 0"
+              animation__swing="property:rotation;dir:alternate;from:0 0 -25;to:0 0 25;dur:1000;loop:true;enabled:false">
+      <a-cylinder height="0.08" radius="0.015" color="#222" rotation="90 0 0"></a-cylinder>
+      <a-cylinder id="string-short" position="0 -0.4 0" height="0.8" radius="0.02" color="#333"></a-cylinder>
+      <a-sphere id="bob-short" position="0 -0.8 0" radius="0.25" color="#4CAF50" shadow="cast:true"></a-sphere>
+    </a-entity>
+
+    <a-entity id="pendulum-medium" position="0 3 -4" rotation="0 0 0"
+              animation__swing="property:rotation;dir:alternate;from:0 0 -25;to:0 0 25;dur:1000;loop:true;enabled:false">
+      <a-cylinder height="0.08" radius="0.015" color="#222" rotation="90 0 0"></a-cylinder>
+      <a-cylinder id="string-medium" position="0 -0.75 0" height="1.5" radius="0.02" color="#333"></a-cylinder>
+      <a-sphere id="bob-medium" position="0 -1.5 0" radius="0.25" color="#2196F3" shadow="cast:true"></a-sphere>
+    </a-entity>
+
+    <a-entity id="pendulum-long" position="1 3 -4" rotation="0 0 0"
+              animation__swing="property:rotation;dir:alternate;from:0 0 -25;to:0 0 25;dur:1000;loop:true;enabled:false">
+      <a-cylinder height="0.08" radius="0.015" color="#222" rotation="90 0 0"></a-cylinder>
+      <a-cylinder id="string-long" position="0 -1.1 0" height="2.2" radius="0.02" color="#333"></a-cylinder>
+      <a-sphere id="bob-long" position="0 -2.2 0" radius="0.25" color="#F44336" shadow="cast:true"></a-sphere>
+    </a-entity>
+
+    <!-- Local (per-pendulum) 3D buttons -->
+    <a-entity position="-1 2.05 -3.2">
+      <a-plane id="vrbtn-short-plane" class="clickable" width="0.66" height="0.24"
+               color="#2e7d32" hover-highlight="hover:#4caf50; press:#c8e6c9"></a-plane>
+      <a-text  value="Start/Stop Short" align="center" width="1.7" position="0 0 0.01"></a-text>
+    </a-entity>
+
+    <a-entity position="0 2.05 -3.2">
+      <a-plane id="vrbtn-med-plane" class="clickable" width="0.78" height="0.24"
+               color="#1565c0" hover-highlight="hover:#42a5f5; press:#bbdefb"></a-plane>
+      <a-text  value="Start/Stop Medium" align="center" width="1.9" position="0 0 0.01"></a-text>
+    </a-entity>
+
+    <a-entity position="1 2.05 -3.2">
+      <a-plane id="vrbtn-long-plane" class="clickable" width="0.72" height="0.24"
+               color="#c62828" hover-highlight="hover:#ef5350; press:#ffcdd2"></a-plane>
+      <a-text  value="Start/Stop Long" align="center" width="1.8" position="0 0 0.01"></a-text>
+    </a-entity>
+
+    <!-- Central 3D control kiosk (faces camera) -->
+    <a-entity position="0 1.15 -2.2" rotation="0 0 0" narration look-at="#cam">
+      <a-plane width="1.8" height="1.05" color="#1f2a2e" opacity="0.93" material="side:double"></a-plane>
+      <a-text value="Objective: Observe how period depends on length"
+              width="1.7" position="-0.82 0.42 0.01" color="#fff"></a-text>
+
+      <a-entity position="0 0.18 0">
+        <a-plane id="btn-narrate-3d" class="clickable" width="1.4" height="0.22"
+                 color="#f1f1f1" hover-highlight="hover:#ffffff; press:#dfe6ee"></a-plane>
+        <a-text value="▶ Play Narration" align="center" width="1.6" position="0 0 0.01" color="#000"></a-text>
+      </a-entity>
+
+      <a-entity position="0 -0.14 0">
+        <a-entity position="-0.55 0 0">
+          <a-plane id="btn-short-3d" class="clickable" width="0.55" height="0.22"
+                   color="#2e7d32" hover-highlight="hover:#4caf50; press:#c8e6c9"></a-plane>
+          <a-text  value="Short" align="center" width="0.9" position="0 0 0.01"></a-text>
+        </a-entity>
+        <a-entity position="0 0 0">
+          <a-plane id="btn-med-3d" class="clickable" width="0.65" height="0.22"
+                   color="#1565c0" hover-highlight="hover:#42a5f5; press:#bbdefb"></a-plane>
+          <a-text  value="Medium" align="center" width="1.0" position="0 0 0.01"></a-text>
+        </a-entity>
+        <a-entity position="0.65 0 0">
+          <a-plane id="btn-long-3d" class="clickable" width="0.55" height="0.22"
+                   color="#c62828" hover-highlight="hover:#ef5350; press:#ffcdd2"></a-plane>
+          <a-text  value="Long" align="center" width="0.9" position="0 0 0.01"></a-text>
+        </a-entity>
+      </a-entity>
+
+      <a-text value="Tip: Aim the laser and press Trigger."
+              width="1.7" position="-0.82 -0.42 0.01" color="#cde7ff"></a-text>
+    </a-entity>
+
+    <!-- 3D Subtitle panel (faces camera) -->
+    <a-entity id="subs3d" position="0 1.8 -1.6" visible="false" look-at="#cam">
+      <a-plane width="2.2" height="0.35" color="#000" opacity="0.55"></a-plane>
+      <a-text id="subs3d-text" value="" align="center" width="2.0" position="0 0 0.01" color="#fff"></a-text>
+    </a-entity>
+  </a-scene>
+</body>
+</html>
